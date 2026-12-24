@@ -4,6 +4,34 @@ All notable changes to this extension are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1]
+
+### Changed
+
+- **Open Problem** in the command palette offers the cached problems to pick
+  from, by number or title. It used to do nothing there.
+- A relative `storagePath` is resolved against the first workspace folder, and
+  `~` is the home folder. Both used to end up at the root of the disk; problem
+  folders already created there are not moved.
+- Opening a problem with no folder open warns that the solution went into the
+  extension's own storage.
+
+### Fixed
+
+- After a failed run, Test and Submit answered "still judging" until the error
+  notification was dismissed. Sign In could be held up the same way.
+- A submission was reported as failed when reading its result failed once, even
+  though LeetCode had recorded it. Reading is retried, and a result that never
+  arrives is shown as unknown.
+- An expired cookie, or a network failure while checking a new one, signed out
+  the account that was already working.
+- Solved marks were lost when a submission was judged during a refetch, or when
+  two windows recorded submissions in turn.
+- Changing accounts could leave the previous account's solved marks up for a
+  week when the refetch failed.
+- Change Language could create the new file in another folder than the open one.
+- Python 2 templates got a `typing` import, which Python 2 does not have.
+
 ## [0.2.0]
 
 ### Added
@@ -98,6 +126,7 @@ First working version.
 - A test run reports `status_msg: "Accepted"` whenever the code merely ran,
   whatever it returned, so correctness is read from `correct_answer` instead.
 
+[0.2.1]: https://github.com/pg56714/leetcode-practice/releases/tag/v0.2.1
 [0.2.0]: https://github.com/pg56714/leetcode-practice/releases/tag/v0.2.0
 [0.1.3]: https://github.com/pg56714/leetcode-practice/releases/tag/v0.1.3
 [0.1.2]: https://github.com/pg56714/leetcode-practice/releases/tag/v0.1.2
