@@ -26,10 +26,12 @@ const TYPING_NAMES = [
  *
  * Only the names the template actually mentions are imported — this is not a
  * grab bag of things that might come in handy, it is the minimum that makes
- * LeetCode's own snippet run. Every other language is passed through untouched.
+ * LeetCode's own snippet run. Every other language is passed through untouched,
+ * Python 2 included: its templates name the types only in docstrings, and it has
+ * no typing module to import them from.
  */
 export function completeTemplate(langSlug: string, code: string): string {
-  if (langSlug !== 'python3' && langSlug !== 'python') {
+  if (langSlug !== 'python3') {
     return code;
   }
   if (code.includes('from typing import')) {

@@ -76,8 +76,10 @@ export class WebAuth implements vscode.UriHandler {
     const opened = await vscode.env.openExternal(target);
     if (!opened) {
       // Only this attempt failed. A page opened earlier may still be about to
-      // answer, so its window is left as it was.
-      await offerCookieInstead('Could not open the browser for authorisation.');
+      // answer, so its window is left as it was. Not awaited: the offer lasts
+      // until it is dismissed, and every sign-in click would join this attempt
+      // until then.
+      void offerCookieInstead('Could not open the browser for authorisation.');
       return;
     }
 

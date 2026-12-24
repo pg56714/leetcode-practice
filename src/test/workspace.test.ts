@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { homedir } from 'node:os';
 import * as vscode from 'vscode';
 import { splitCases } from '../commands/runSolution';
 import type { ProblemDetail } from '../leetcode/types';
@@ -46,6 +47,18 @@ describe('completeTemplate', () => {
     const template =
       'from typing import List\n\nclass Solution:\n    def f(self, n: List[int]): ...';
     expect(completeTemplate('python3', template)).toBe(template);
+  });
+
+  test('leaves Python 2 alone, whose docstrings name types it cannot import', () => {
+    const template = [
+      'class Solution(object):',
+      '    def twoSum(self, nums, target):',
+      '        """',
+      '        :type nums: List[int]',
+      '        :rtype: List[int]',
+      '        """',
+    ].join('\n');
+    expect(completeTemplate('python', template)).toBe(template);
   });
 
   test('touches no other language', () => {
@@ -300,5 +313,70 @@ describe('createProblemFolder', () => {
 
     expect(metadataIn(twoSumFolder).files).toEqual({ 'main.py': 'python' });
     expect(fs.read(`${twoSumFolder}/main.py`)).toBe('class Solution: pass\n');
+  });
+});
+
+/**
+ * Uri.file("leetcode") is "/leetcode", so a relative storagePath used to put
+ * solutions at the root of the disk.
+ */
+describe('where problem folders go', () => {
+  const context = {
+    globalStorageUri: vscode.Uri.file('/storage'),
+  } as unknown as vscode.ExtensionContext;
+  const twoSum = problem('1', 'two-sum', ['python3']);
+  const workspace = vscode.workspace as unknown as { workspaceFolders: unknown };
+
+  let fs: ReturnType<typeof memoryFs>;
+  let warned: ReturnType<typeof spyOn>;
+  let config: ReturnType<typeof spyOn> | undefined;
+  beforeEach(() => {
+    fs = memoryFs();
+    warned = spyOn(vscode.window, 'showWarningMessage');
+  });
+  afterEach(() => {
+    fs.restore();
+    warned.mockRestore();
+    config?.mockRestore();
+    config = undefined;
+    workspace.workspaceFolders = undefined;
+  });
+
+  function configure(storagePath: string): void {
+    config = spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
+      get: () => storagePath,
+    } as unknown as vscode.WorkspaceConfiguration);
+  }
+
+  async function folderFor(storagePath: string): Promise<string> {
+    configure(storagePath);
+    return (await createProblemFolder(context, twoSum, 'python3')).folder.path;
+  }
+
+  test('an absolute path is used as it is, stray spaces aside', async () => {
+    expect(await folderFor(' /practice ')).toBe('/practice/1-two-sum');
+    expect(warned).not.toHaveBeenCalled();
+  });
+
+  test('a relative path is inside the workspace', async () => {
+    workspace.workspaceFolders = [{ uri: vscode.Uri.file('/work') }];
+    expect(await folderFor('practice/leetcode')).toBe('/work/practice/leetcode/1-two-sum');
+  });
+
+  test('a relative path with no folder open is refused rather than guessed at', async () => {
+    await expect(folderFor('practice')).rejects.toThrow('use an absolute path');
+  });
+
+  test('~ is the home folder', async () => {
+    const home = vscode.Uri.file(homedir()).path;
+    expect(await folderFor('~/practice')).toBe(`${home}/practice/1-two-sum`);
+  });
+
+  test('landing in global storage warns, once per solution written there', async () => {
+    await createProblemFolder(context, twoSum, 'python3');
+    expect(warned).toHaveBeenCalledTimes(1);
+
+    await createProblemFolder(context, twoSum, 'python3');
+    expect(warned).toHaveBeenCalledTimes(1);
   });
 });

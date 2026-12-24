@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { changeLanguage } from './commands/changeLanguage';
 import { changeDefaultLanguage, clearCache, showStatement } from './commands/maintenance';
-import { openProblem } from './commands/openProblem';
+import { openProblem, pickProblem } from './commands/openProblem';
 import { runSolution, type SubmissionListener } from './commands/runSolution';
 import { showSolutions } from './commands/showSolutions';
 import {
@@ -50,12 +50,11 @@ export function activate(context: vscode.ExtensionContext): void {
     api,
     session,
     statusBar,
-    // Solved state belongs to the account, so a list cached under a different
-    // one is wrong the moment the account changes — including one still being
-    // fetched, which is why the refresh restarts rather than joins it.
+    // Solved state belongs to the account, so everything fetched under a
+    // different one is wrong the moment the account changes.
     onAccountChanged: () => {
       api.forgetDetails();
-      void catalogue.refresh({ silent: true, restart: true });
+      void catalogue.accountChanged();
       void daily.refresh();
       studyLists.refresh();
       contests.refresh();
@@ -129,12 +128,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('leetcodePractice.clearProblemSearch', () =>
       problems.clearSearch(),
     ),
-    vscode.commands.registerCommand('leetcodePractice.openProblem', (slug: unknown) => {
-      if (typeof slug !== 'string' || slug === '') {
-        log.error('openProblem was called without a problem slug');
-        return undefined;
+    vscode.commands.registerCommand('leetcodePractice.openProblem', async (named: unknown) => {
+      const slug = typeof named === 'string' && named !== '' ? named : await pickProblem(catalogue);
+      if (slug !== undefined) {
+        await openProblem(context, api, problemPanel, slug);
       }
-      return openProblem(context, api, problemPanel, slug);
     }),
     vscode.commands.registerCommand('leetcodePractice.changeLanguage', () =>
       changeLanguage(context, api),

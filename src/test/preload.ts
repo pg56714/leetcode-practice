@@ -51,6 +51,17 @@ mock.module('vscode', () => ({
     showInformationMessage: async () => undefined,
     showWarningMessage: async () => undefined,
     showErrorMessage: async () => undefined,
+    showQuickPick: async () => undefined,
+    showTextDocument: async () => undefined,
+    activeTextEditor: undefined,
+    // Runs the task straight away, with nobody there to cancel it.
+    withProgress: (
+      _options: unknown,
+      task: (progress: unknown, token: unknown) => Promise<unknown>,
+    ) => task({ report: () => undefined }, { isCancellationRequested: false }),
+  },
+  commands: {
+    executeCommand: async () => undefined,
   },
   env: {
     uriScheme: 'vscode',
@@ -68,6 +79,7 @@ mock.module('vscode', () => ({
     getConfiguration: () => ({ get: () => undefined }),
     // Open editors; a test that needs one pushes it and takes it out again.
     textDocuments: [],
+    openTextDocument: async (uri: unknown) => ({ uri }),
     fs: {
       readFile: notStubbed,
       writeFile: notStubbed,

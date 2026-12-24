@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { isAbsolute, sep } from 'node:path';
 import * as vscode from 'vscode';
 import { extensionFor, isLanguageExtension, languageForExtension } from '../leetcode/languages';
 import type { ProblemDetail } from '../leetcode/types';
@@ -33,29 +35,82 @@ const METADATA_NAME = '.metadata.json';
 const TESTCASES_NAME = 'testcases.txt';
 
 /**
- * Where problem folders live.
+ * The folder a storagePath setting means.
  *
- * The setting wins, then the first workspace folder, and global storage is the
- * last resort so that opening a problem never fails just because no folder is
- * open. Solutions the user wants to keep should not land in global storage, so
- * that case warns.
+ * Uri.file takes absolute paths only and turns "leetcode" into "/leetcode",
+ * the root of the disk, without complaint. So the two other spellings people
+ * write are resolved first: "~" as a shell would, and a relative path against
+ * the first workspace folder.
  */
-function storageRoot(context: vscode.ExtensionContext): vscode.Uri {
-  const configured = vscode.workspace
-    .getConfiguration('leetcodePractice')
-    .get<string>('storagePath');
-
-  if (configured !== undefined && configured.trim() !== '') {
+function configuredRoot(configured: string): vscode.Uri {
+  if (/^~(?:$|[\\/])/.test(configured)) {
+    return vscode.Uri.joinPath(vscode.Uri.file(homedir()), toUriPath(configured.slice(1)));
+  }
+  if (isAbsolute(configured)) {
     return vscode.Uri.file(configured);
   }
 
   const folder = vscode.workspace.workspaceFolders?.[0];
+  if (folder === undefined) {
+    throw new Error(
+      `storagePath "${configured}" is relative and no folder is open; use an absolute path`,
+    );
+  }
+  return vscode.Uri.joinPath(folder.uri, toUriPath(configured));
+}
+
+/** A path in this platform's spelling, as the segments of a URI. */
+function toUriPath(path: string): string {
+  return path.split(sep).join('/');
+}
+
+/** Where problem folders live, and whether that is somewhere the reader chose. */
+interface StorageRoot {
+  uri: vscode.Uri;
+  /** True when it is this extension's own storage, for want of anywhere better. */
+  hidden: boolean;
+}
+
+/**
+ * Finds where problem folders live.
+ *
+ * The setting wins, then the first workspace folder, and global storage is the
+ * last resort so that opening a problem never fails just because no folder is
+ * open. Solutions the user wants to keep should not land in global storage, so
+ * that case is marked for the caller to warn about.
+ */
+function storageRoot(context: vscode.ExtensionContext): StorageRoot {
+  const configured = vscode.workspace
+    .getConfiguration('leetcodePractice')
+    .get<string>('storagePath')
+    ?.trim();
+
+  if (configured !== undefined && configured !== '') {
+    return { uri: configuredRoot(configured), hidden: false };
+  }
+
+  const folder = vscode.workspace.workspaceFolders?.[0];
   if (folder) {
-    return vscode.Uri.joinPath(folder.uri, 'solutions');
+    return { uri: vscode.Uri.joinPath(folder.uri, 'solutions'), hidden: false };
   }
 
   log.info('No workspace folder and no storagePath set; using global storage');
-  return vscode.Uri.joinPath(context.globalStorageUri, 'solutions');
+  return { uri: vscode.Uri.joinPath(context.globalStorageUri, 'solutions'), hidden: true };
+}
+
+/** Says that a solution went into global storage, with the way to a better place. */
+async function warnAboutHiddenStorage(): Promise<void> {
+  const choice = await vscode.window.showWarningMessage(
+    'No folder is open, so this solution was saved in the extension’s own storage. ' +
+      'Open a folder or set a storage path to keep solutions among your files.',
+    'Set Storage Path',
+  );
+  if (choice === 'Set Storage Path') {
+    await vscode.commands.executeCommand(
+      'workbench.action.openSettings',
+      'leetcodePractice.storagePath',
+    );
+  }
 }
 
 /**
@@ -66,6 +121,19 @@ function storageRoot(context: vscode.ExtensionContext): vscode.Uri {
  */
 function folderName(detail: ProblemDetail): string {
   return `${detail.number}-${detail.slug}`;
+}
+
+/** The folder to use for a problem: the one given, or its place under the root. */
+function locate(
+  context: vscode.ExtensionContext,
+  detail: ProblemDetail,
+  known: vscode.Uri | undefined,
+): { folder: vscode.Uri; hidden: boolean } {
+  if (known !== undefined) {
+    return { folder: known, hidden: false };
+  }
+  const root = storageRoot(context);
+  return { folder: vscode.Uri.joinPath(root.uri, folderName(detail)), hidden: root.hidden };
 }
 
 /**
@@ -168,15 +236,19 @@ interface OpenedProblem {
  * Opening a problem only prefers a language. `explicit` is for a deliberate
  * switch, which insists on one and is the only thing allowed to re-record a
  * file that already exists: that is how one main.sql moves between dialects.
+ *
+ * `folder` is the problem's folder when it is already known. A solution can
+ * have been archived, or opened from another workspace, and the storage root
+ * would then name a different folder from the one the reader is working in.
  */
 export async function createProblemFolder(
   context: vscode.ExtensionContext,
   detail: ProblemDetail,
   preferredLang: string,
-  options: { explicit?: boolean } = {},
+  options: { explicit?: boolean; folder?: vscode.Uri } = {},
 ): Promise<OpenedProblem> {
   const explicit = options.explicit === true;
-  const folder = vscode.Uri.joinPath(storageRoot(context), folderName(detail));
+  const { folder, hidden } = locate(context, detail, options.folder);
   await vscode.workspace.fs.createDirectory(folder);
   const previous = await readMetadataIn(folder);
 
@@ -225,6 +297,12 @@ export async function createProblemFolder(
     vscode.Uri.joinPath(folder, METADATA_NAME),
     `${JSON.stringify(metadata, null, 2)}\n`,
   );
+
+  // Only for a file written just now: reopening one is no news, and a warning
+  // on every click would be dismissed unread.
+  if (hidden && !alreadyThere) {
+    void warnAboutHiddenStorage();
+  }
 
   return { folder, solution, langSlug, created: !alreadyThere };
 }

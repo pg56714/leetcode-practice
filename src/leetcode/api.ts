@@ -4,6 +4,7 @@ import { DAILY_CHALLENGE, PROBLEM_PAGE, QUESTION_DETAIL, USER_STATUS } from './q
 import type { Session } from './session';
 import type {
   CodeSnippet,
+  Credentials,
   DailyChallenge,
   Difficulty,
   ProblemDetail,
@@ -54,15 +55,21 @@ export class Api {
    *
    * Credentials are attached when present: most queries answer anonymously, but
    * the per-problem `status` field is only populated for a signed-in caller.
+   * They are the stored ones unless `candidate` is given, which is how a
+   * session is tried out before it replaces the one in use.
    */
-  async graphql<T>(document: string, variables: Record<string, unknown> = {}): Promise<T> {
+  async graphql<T>(
+    document: string,
+    variables: Record<string, unknown> = {},
+    candidate?: Credentials,
+  ): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Referer: ORIGIN,
       Origin: ORIGIN,
     };
 
-    const credentials = await this.session.read();
+    const credentials = candidate ?? (await this.session.read());
     if (credentials) {
       Object.assign(headers, credentialHeaders(credentials));
     }
@@ -108,11 +115,16 @@ export class Api {
     return reply.data;
   }
 
-  async userStatus(): Promise<UserStatus> {
+  /**
+   * Who LeetCode says is signed in.
+   *
+   * Asks about the stored session, or about `candidate` when one is given.
+   */
+  async userStatus(candidate?: Credentials): Promise<UserStatus> {
     // Signed out, LeetCode answers with isPremium: null and username: "".
     const data = await this.graphql<{
       userStatus: { isSignedIn: boolean; isPremium: boolean | null; username: string | null };
-    }>(USER_STATUS);
+    }>(USER_STATUS, {}, candidate);
 
     return {
       signedIn: data.userStatus.isSignedIn,

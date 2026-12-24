@@ -96,6 +96,21 @@ describe('WebAuth', () => {
     expect(await outcomeOf(auth, emptyCallback)).toBe('ignored');
   });
 
+  test('an unanswered offer to paste a cookie does not block the next attempt', async () => {
+    openExternal = spyOn(vscode.env, 'openExternal').mockResolvedValue(false);
+    const offer = spyOn(vscode.window, 'showErrorMessage').mockImplementation(
+      () => new Promise<undefined>(() => undefined),
+    );
+    try {
+      const auth = webAuth();
+      await auth.start();
+      await auth.start();
+      expect(openExternal).toHaveBeenCalledTimes(2);
+    } finally {
+      offer.mockRestore();
+    }
+  });
+
   test('a callback addressed to another extension is ignored', async () => {
     openExternal = spyOn(vscode.env, 'openExternal').mockResolvedValue(true);
     const auth = webAuth();

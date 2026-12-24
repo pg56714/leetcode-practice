@@ -17,7 +17,7 @@
 不用複製任何東西。
 
 憑證存在 VS Code 的 secret storage（綁擴充套件 id，不會落到設定檔），
-**存之前會先向 LeetCode 驗證一次**，過期或無效當下就知道。
+**存之前會先向 LeetCode 驗證一次**，過期或無效當下就知道，原本登入的帳號也不受影響。
 
 因為授權是把 session 放在網址裡交回來的，回呼只在三個條件同時成立時才接受：
 這裡發起的授權還在有效期內（五分鐘）、位址是這個擴充套件、而且只接受一次。
@@ -85,12 +85,14 @@ session 幾週後會過期，屆時 Test / Submit 會開始出現「session may 
 └─ .metadata.json    # 題號、內部 id、每個檔案的語言、一組測資佔幾行
 ```
 
+也可以在命令面板執行 **LeetCode Practice: Open Problem**，用題號或標題開題，不必經過側邊欄。
+
 程式碼開在編輯器，題目說明開在旁邊的面板（不搶焦點，游標直接落在編輯器）。
 
 - **重開同一題不會覆蓋你寫過的東西** — 既有的 `main.*` 與 `testcases.txt` 一律保留，
   每個檔案記錄的語言也不變：用 PostgreSQL 寫的 `main.sql` 重開後還是 PostgreSQL，
   即使資料庫題沒有提供預設語言
-- Python 模板會補上**它自己真正用到的** typing 匯入。LeetCode 給的模板寫
+- Python 3 模板會補上**它自己真正用到的** typing 匯入。LeetCode 給的模板寫
   `def twoSum(self, nums: List[int])` 但沒有 import，直接在本機跑會 `NameError`；
   補的只有模板提到的名字（`two-sum` 只補 `List`、`add-two-numbers` 只補 `Optional`），
   不是一包「可能會用到」的清單
@@ -130,7 +132,7 @@ LeetCode 還在判上一個時再按，只會提示你，而不是吃一個 429�
 
 | 設定 | 說明 |
 | --- | --- |
-| `leetcodePractice.storagePath` | 題目資料夾建在哪。留空則用第一個 workspace 資料夾底下的 `solutions/` |
+| `leetcodePractice.storagePath` | 題目資料夾建在哪：絕對路徑、以 `~` 開頭的路徑，或相對於第一個 workspace 資料夾的路徑。留空則用第一個 workspace 資料夾底下的 `solutions/`；如果也沒開資料夾，解答會存進擴充套件自己的儲存區，並跳出警告 |
 | `leetcodePractice.defaultLanguage` | 開題時用哪個語言的模板（`python3`、`cpp`、`rust`…） |
 | `leetcodePractice.studyPlans` | 側邊欄要顯示哪些學習計畫，用網址裡的 slug。空清單就不顯示 |
 

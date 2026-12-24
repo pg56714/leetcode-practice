@@ -60,6 +60,33 @@ describe('Catalogue.recordSubmission', () => {
     );
   });
 
+  test('two windows sharing the cache keep what each other recorded', async () => {
+    const other = new Catalogue({} as Api, vscode.Uri.file('/storage'));
+    await other.prime();
+
+    catalogue.recordSubmission('two-sum', true);
+    await wait(5);
+    // This window read the cache before that, so its own copy lacks the mark.
+    other.recordSubmission('add-two-numbers', true);
+    await wait(5);
+
+    const cached = JSON.parse(fs.read('/storage/problems.json') ?? '{}') as {
+      problems: ProblemSummary[];
+    };
+    expect(cached.problems.map((problem) => problem.status)).toEqual(['ac', 'ac']);
+  });
+
+  test('submissions in quick succession are all kept', async () => {
+    catalogue.recordSubmission('two-sum', true);
+    catalogue.recordSubmission('add-two-numbers', false);
+    await wait(5);
+
+    const cached = JSON.parse(fs.read('/storage/problems.json') ?? '{}') as {
+      problems: ProblemSummary[];
+    };
+    expect(cached.problems.map((problem) => problem.status)).toEqual(['ac', 'notac']);
+  });
+
   test('a rejected submission marks an untouched problem as attempted', () => {
     catalogue.recordSubmission('two-sum', false);
     expect(catalogue.search('1')[0]?.status).toBe('notac');

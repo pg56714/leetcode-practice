@@ -12,7 +12,9 @@ import { activeProblem, reportFailure } from './common';
  * template alongside it, so a problem can hold main.py and main.rs at once.
  * That is deliberate — redoing a solved problem in another language is a
  * practice technique, not an accident — and Test and Submit take the language
- * recorded for whichever file is open rather than the folder's.
+ * recorded for whichever file is open rather than the folder's. "Alongside"
+ * means the folder of the open file, wherever that is, and not where a problem
+ * opened today would be put.
  */
 export async function changeLanguage(context: vscode.ExtensionContext, api: Api): Promise<void> {
   const active = await activeProblem();
@@ -51,6 +53,7 @@ export async function changeLanguage(context: vscode.ExtensionContext, api: Api)
 
     const opened = await createProblemFolder(context, detail, picked.langSlug, {
       explicit: true,
+      folder: vscode.Uri.joinPath(editor.document.uri, '..'),
     });
     const document = await vscode.workspace.openTextDocument(opened.solution);
     await vscode.window.showTextDocument(document, { preview: false });

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import type { Api } from '../leetcode/api';
-import { statusAfterSubmission } from '../leetcode/judge';
+import { type Submission, statusAfterSubmission, withSubmissions } from '../leetcode/judge';
 import {
   type FavouriteList,
   fetchFavouriteLists,
@@ -66,12 +66,15 @@ export class StudyListsView implements vscode.TreeDataProvider<Node> {
   private failure: string | undefined;
   /** Bumped by every refresh, so a load that began before one knows it is stale. */
   private generation = 0;
+  /** Submissions judged since the last refresh, for whatever is still loading. */
+  private submissions: Submission[] = [];
 
   constructor(private readonly api: Api) {}
 
   /** Discards everything loaded so the next read refetches. */
   refresh(): void {
     this.generation++;
+    this.submissions = [];
     this.lists = undefined;
     this.plans = undefined;
     this.listQuestions.clear();
@@ -99,7 +102,7 @@ export class StudyListsView implements vscode.TreeDataProvider<Node> {
         return;
       }
       this.lists = lists;
-      this.plans = plans;
+      this.plans = plans.map((plan) => this.upToDate(plan));
       if (lists.length === 0 && plans.length === 0) {
         this.failure =
           slugs.length === 0
@@ -124,6 +127,7 @@ export class StudyListsView implements vscode.TreeDataProvider<Node> {
    * appears: one problem can sit in several plans and lists at once.
    */
   recordSubmission(slug: string, accepted: boolean): void {
+    this.submissions.push({ slug, accepted });
     let changed = false;
     const update = (problem: ProblemSummary): ProblemSummary => {
       if (problem.slug !== slug) {
@@ -149,6 +153,17 @@ export class StudyListsView implements vscode.TreeDataProvider<Node> {
     }
   }
 
+  /** A plan that has just arrived, with the submissions it was sent too early to know of. */
+  private upToDate(plan: StudyPlan): StudyPlan {
+    return {
+      ...plan,
+      groups: plan.groups.map((group) => ({
+        ...group,
+        questions: withSubmissions(group.questions, this.submissions),
+      })),
+    };
+  }
+
   /**
    * Loads the root, sharing a load already in flight.
    *
@@ -171,10 +186,12 @@ export class StudyListsView implements vscode.TreeDataProvider<Node> {
     }
     const generation = this.generation;
     try {
-      const questions = await fetchFavouriteQuestions(this.api, list.slug);
-      if (generation === this.generation) {
-        this.listQuestions.set(list.slug, questions);
+      const fetched = await fetchFavouriteQuestions(this.api, list.slug);
+      if (generation !== this.generation) {
+        return fetched;
       }
+      const questions = withSubmissions(fetched, this.submissions);
+      this.listQuestions.set(list.slug, questions);
       return questions;
     } catch (err) {
       log.error(`Could not load the problems in "${list.name}"`, err);

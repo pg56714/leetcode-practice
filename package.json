@@ -244,7 +244,7 @@
         "leetcodePractice.storagePath": {
           "type": "string",
           "default": "",
-          "description": "Where solution folders are created. Defaults to the first workspace folder."
+          "description": "Where solution folders are created: an absolute path, one starting with ~, or one relative to the first workspace folder. Empty means solutions/ under the first workspace folder."
         },
         "leetcodePractice.defaultLanguage": {
           "type": "string",

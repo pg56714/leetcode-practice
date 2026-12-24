@@ -1,4 +1,5 @@
 import { log } from '../log';
+import type { ProblemSummary } from './types';
 
 /** What a judged run reports back, in the shape the view renders. */
 export interface JudgeResult {
@@ -100,6 +101,37 @@ export function statusAfterSubmission(current: string | null, accepted: boolean)
     return 'ac';
   }
   return 'notac';
+}
+
+/** One judged submission, as the sidebar needs to know it. */
+export interface Submission {
+  slug: string;
+  accepted: boolean;
+}
+
+/**
+ * Brings a listing up to date with submissions judged while it was fetched.
+ *
+ * A listing says what LeetCode knew when the request went out, so a problem
+ * solved since then comes back unsolved, and storing that answer as it is would
+ * take the mark away again.
+ */
+export function withSubmissions(
+  problems: ProblemSummary[],
+  submissions: readonly Submission[],
+): ProblemSummary[] {
+  if (submissions.length === 0) {
+    return problems;
+  }
+  return problems.map((problem) => {
+    let { status } = problem;
+    for (const { slug, accepted } of submissions) {
+      if (slug === problem.slug) {
+        status = statusAfterSubmission(status, accepted);
+      }
+    }
+    return status === problem.status ? problem : { ...problem, status };
+  });
 }
 
 /** True once the judge has stopped working on a run. */

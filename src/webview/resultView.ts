@@ -104,9 +104,23 @@ export class ResultView implements vscode.WebviewViewProvider {
 
   /** Shown when nothing was judged, with the reason. */
   failed(heading: string, message: string): void {
+    this.withoutResult(heading, 'Not judged', message);
+  }
+
+  /**
+   * Shown when a submission reached LeetCode but its result never came back.
+   *
+   * "Not judged" would be wrong, and an invitation to submit the same code
+   * twice: the attempt is on the account, whatever happened to the answer.
+   */
+  unknown(heading: string, message: string): void {
+    this.withoutResult(heading, 'Submitted, result unknown', message);
+  }
+
+  private withoutResult(heading: string, verdict: string, message: string): void {
     this.render(
       heading,
-      `<p class="verdict bad">Not judged</p><p class="stats">${escapeHtml(message)}</p>`,
+      `<p class="verdict bad">${escapeHtml(verdict)}</p><p class="stats">${escapeHtml(message)}</p>`,
     );
   }
 

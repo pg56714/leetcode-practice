@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { Api } from '../leetcode/api';
+import type { Catalogue } from '../leetcode/catalogue';
 import { isKnownLanguage } from '../leetcode/languages';
 import { log } from '../log';
 import type { ProblemPanel } from '../webview/problemPanel';
@@ -23,6 +24,33 @@ function preferredLanguage(): string {
     );
   }
   return FALLBACK_LANGUAGE;
+}
+
+/**
+ * Asks which problem to open, for when the command arrives without one.
+ *
+ * The sidebar names a problem with every click, but the command palette names
+ * none, and used to get nothing back at all.
+ */
+export async function pickProblem(catalogue: Catalogue): Promise<string | undefined> {
+  if (catalogue.size === 0) {
+    void vscode.window.showWarningMessage(
+      catalogue.busy
+        ? 'The problem list is still loading. Try again in a moment.'
+        : 'No problems are cached yet. Refresh the Problems view first.',
+    );
+    return undefined;
+  }
+
+  const picked = await vscode.window.showQuickPick(
+    catalogue.search('').map((problem) => ({
+      label: `${problem.number}. ${problem.title}`,
+      description: problem.difficulty,
+      slug: problem.slug,
+    })),
+    { placeHolder: 'Problem number or words from the title' },
+  );
+  return picked?.slug;
 }
 
 /**

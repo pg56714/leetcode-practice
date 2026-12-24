@@ -10,6 +10,8 @@ import { activeProblem, reportFailure } from './common';
 /** How long to wait between polls, and how long to keep waiting overall. */
 const POLL_INTERVAL_MS = 1200;
 const POLL_TIMEOUT_MS = 60_000;
+/** How many polls in a row may fail before the result is given up on. */
+const POLL_ATTEMPTS = 5;
 
 /**
  * Splits test input into cases so results can be shown next to their input.
@@ -33,24 +35,39 @@ export function splitCases(input: string, linesPerCase: number): string[] {
  * LeetCode answers `state: PENDING` or `STARTED` while it works, so polling is
  * the only way to know. The overall timeout exists because a queue can stall
  * and waiting forever looks identical to a broken extension.
+ *
+ * A poll that fails is tried again, a little later each time. The run is
+ * already with the judge by now, so a dropped connection or a 429 says nothing
+ * about it, and giving up would lose a result that is there to be read.
  */
 async function pollUntilDone(
   judge: JudgeApi,
   slug: string,
   id: string,
   token: vscode.CancellationToken,
+  interval: number,
 ): Promise<unknown> {
   const deadline = Date.now() + POLL_TIMEOUT_MS;
+  let failures = 0;
 
   while (Date.now() < deadline) {
     if (token.isCancellationRequested) {
       return undefined;
     }
-    const payload = await judge.check(slug, id);
-    if (isSettled(payload)) {
-      return payload;
+    try {
+      const payload = await judge.check(slug, id);
+      if (isSettled(payload)) {
+        return payload;
+      }
+      failures = 0;
+    } catch (err) {
+      failures++;
+      if (failures >= POLL_ATTEMPTS) {
+        throw err;
+      }
+      log.info(`Reading the result failed (${describeError(err)}); trying again`);
     }
-    await wait(POLL_INTERVAL_MS);
+    await wait(interval * (failures + 1));
   }
   throw new Error('LeetCode is still judging after a minute; check the site directly');
 }
@@ -66,13 +83,19 @@ export type SubmissionListener = (slug: string, accepted: boolean) => void;
  *
  * One run at a time. A second run straight after the first is enough for
  * LeetCode to answer 429, and two results racing into one panel would show
- * whichever happened to land last.
+ * whichever happened to land last. Nothing inside a run may wait on a
+ * notification, which stays unanswered for as long as the reader ignores it and
+ * would hold the next run back all that time.
+ *
+ * `pollIntervalMs` overrides POLL_INTERVAL_MS, which tests have no reason to
+ * sit through.
  */
 export async function runSolution(
   judge: JudgeApi,
   panel: ResultView,
   mode: 'test' | 'submit',
   onSubmitted?: SubmissionListener,
+  pollIntervalMs: number = POLL_INTERVAL_MS,
 ): Promise<void> {
   if (judging) {
     void vscode.window.showInformationMessage('LeetCode is still judging the previous run.');
@@ -80,9 +103,20 @@ export async function runSolution(
   }
   judging = true;
   try {
-    await judgeActiveFile(judge, panel, mode, onSubmitted);
+    await judgeActiveFile(judge, panel, mode, onSubmitted, pollIntervalMs);
   } finally {
     judging = false;
+  }
+}
+
+/** Says that judging needs an account, with the way to one. */
+async function offerSignIn(): Promise<void> {
+  const choice = await vscode.window.showWarningMessage(
+    'Sign in to LeetCode before testing or submitting.',
+    'Sign In',
+  );
+  if (choice === 'Sign In') {
+    await vscode.commands.executeCommand('leetcodePractice.signIn');
   }
 }
 
@@ -98,6 +132,7 @@ async function judgeActiveFile(
   panel: ResultView,
   mode: 'test' | 'submit',
   onSubmitted: SubmissionListener | undefined,
+  pollIntervalMs: number,
 ): Promise<void> {
   const active = await activeProblem();
   if (active === undefined) {
@@ -109,13 +144,7 @@ async function judgeActiveFile(
   // Checked before anything is rendered: judging without credentials fails at
   // the first header, and an offer to sign in is more use than that error.
   if (!(await judge.hasCredentials())) {
-    const choice = await vscode.window.showWarningMessage(
-      'Sign in to LeetCode before testing or submitting.',
-      'Sign In',
-    );
-    if (choice === 'Sign In') {
-      await vscode.commands.executeCommand('leetcodePractice.signIn');
-    }
+    void offerSignIn();
     return;
   }
 
@@ -143,6 +172,10 @@ async function judgeActiveFile(
 
   await editor.document.save();
 
+  // Once LeetCode has handed out a submission id the attempt is on the account,
+  // so from there on nothing may claim it was not made.
+  let submitted = false;
+
   try {
     // Inside the try: if the panel cannot be written to, that is a failure to
     // report like any other, not an exception escaping the command.
@@ -158,11 +191,16 @@ async function judgeActiveFile(
           mode === 'test'
             ? await judge.interpret(metadata.titleSlug, metadata.questionId, lang, code, input)
             : await judge.submit(metadata.titleSlug, metadata.questionId, lang, code);
+        submitted = mode === 'submit';
 
-        const payload = await pollUntilDone(judge, metadata.titleSlug, id, token);
+        const payload = await pollUntilDone(judge, metadata.titleSlug, id, token, pollIntervalMs);
         if (payload === undefined) {
           log.info('Judging cancelled');
-          panel.failed(heading, 'Cancelled.');
+          if (submitted) {
+            panel.unknown(heading, 'Stopped waiting. The result will be on leetcode.com.');
+          } else {
+            panel.failed(heading, 'Cancelled.');
+          }
           return;
         }
 
@@ -177,7 +215,12 @@ async function judgeActiveFile(
       },
     );
   } catch (err) {
-    panel.failed(heading, describeError(err));
-    await reportFailure(`${mode === 'test' ? 'Test' : 'Submission'} failed`, err);
+    if (submitted) {
+      panel.unknown(heading, `The result will be on leetcode.com. (${describeError(err)})`);
+      void reportFailure('Submitted, but the result could not be read', err);
+    } else {
+      panel.failed(heading, describeError(err));
+      void reportFailure(`${mode === 'test' ? 'Test' : 'Submission'} failed`, err);
+    }
   }
 }

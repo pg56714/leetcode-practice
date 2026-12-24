@@ -21,7 +21,7 @@ you authorise there, VS Code picks the session up on its own. Nothing to copy.
 Credentials live in VS Code's secret storage, scoped to this extension, so they
 never reach a settings file. **They are checked against LeetCode before being
 stored**, so a bad or expired session fails immediately rather than at the first
-submission.
+submission, and leaves the account already signed in as it was.
 
 Because the handoff returns the session in a URL, a callback is accepted only
 while an authorisation started here is still open (five minutes), only when
@@ -102,6 +102,9 @@ A folder appears under `storagePath`, named `<number>-<titleSlug>`:
 └─ .metadata.json    # both ids, each file's language, lines per test case
 ```
 
+**LeetCode Practice: Open Problem** in the command palette opens one by number or
+title, without going through the sidebar.
+
 The code opens in the editor and the statement opens beside it without taking
 focus, so the cursor lands where the typing happens.
 
@@ -109,7 +112,7 @@ focus, so the cursor lands where the typing happens.
   `testcases.txt` is left exactly as it was, and so is the language each file
   was written in: a `main.sql` written for PostgreSQL stays PostgreSQL, even
   though database problems do not offer the default language.
-- Python templates get the typing imports **they actually reference**. LeetCode
+- Python 3 templates get the typing imports **they actually reference**. LeetCode
   serves `def twoSum(self, nums: List[int])` with no import, and since Python
   evaluates annotations at definition time, that file raises `NameError` when run
   locally. Only mentioned names are imported: `two-sum` gets `List`,
@@ -164,7 +167,7 @@ module, so a VSIX is platform specific.
 
 | Setting | What it does |
 | --- | --- |
-| `leetcodePractice.storagePath` | Where problem folders are created. Empty means `solutions/` under the first workspace folder. |
+| `leetcodePractice.storagePath` | Where problem folders are created: an absolute path, one starting with `~`, or one relative to the first workspace folder. Empty means `solutions/` under the first workspace folder; with no folder open either, solutions go into the extension's own storage, and a warning says so. |
 | `leetcodePractice.defaultLanguage` | Which language template a problem opens with (`python3`, `cpp`, `rust`, …). |
 | `leetcodePractice.studyPlans` | Which study plans the sidebar shows, by the slug in their URL. An empty list shows none. |
 

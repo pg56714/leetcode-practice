@@ -83,9 +83,136 @@ describe('Catalogue.refresh', () => {
     expect(calls).toBe(2);
     expect(catalogue.search('')[0]?.status).toBe('ac');
   });
+
+  test('a submission judged mid-fetch survives the answer that was sent before it', async () => {
+    const held = gate();
+    const api = {
+      problemPage: async () => {
+        await held.opened;
+        return { total: 2, problems: [summary(1), summary(2)] };
+      },
+    } as unknown as Api;
+    const catalogue = new Catalogue(api, vscode.Uri.file('/storage'));
+
+    // Nothing is held yet, as on the first fetch after installing.
+    const fetching = catalogue.refresh({ silent: true });
+    catalogue.recordSubmission('problem-1', true);
+    held.open();
+    await fetching;
+
+    expect(catalogue.search('').map((problem) => problem.status)).toEqual(['ac', null]);
+    expect(fs.read('/storage/problems.json')).toContain('"ac"');
+  });
+});
+
+/**
+ * Solved marks belong to an account. They used to stay until a refetch replaced
+ * them, so one that failed left the previous account's on show, and in a cache
+ * that counted as fresh for a week.
+ */
+describe('Catalogue.accountChanged', () => {
+  let fs: ReturnType<typeof memoryFs>;
+  beforeEach(() => {
+    fs = memoryFs();
+    fs.write(
+      '/storage/problems.json',
+      JSON.stringify({
+        version: 1,
+        fetchedAt: new Date().toISOString(),
+        problems: [summary(1, 'ac')],
+      }),
+    );
+  });
+  afterEach(() => fs.restore());
+
+  const storage = vscode.Uri.file('/storage');
+  const offline = {
+    problemPage: async () => {
+      throw new Error('fetch failed');
+    },
+  } as unknown as Api;
+
+  test('drops the marks even when the refetch fails, and fetches at the next start', async () => {
+    const catalogue = new Catalogue(offline, storage, { retryDelayMs: 0 });
+    await catalogue.prime();
+    expect(catalogue.search('')[0]?.status).toBe('ac');
+
+    await catalogue.accountChanged();
+    expect(catalogue.search('')[0]?.status).toBeNull();
+
+    const online = {
+      problemPage: async () => ({ total: 1, problems: [summary(1, 'notac')] }),
+    } as unknown as Api;
+    const next = new Catalogue(online, storage);
+    await next.prime();
+    expect(next.search('')[0]?.status).toBeNull();
+    // Priming leaves the refetch running; this joins it.
+    await next.refresh({ silent: true });
+    expect(next.search('')[0]?.status).toBe('notac');
+    expect(fs.read('/storage/problems.json')).not.toContain('outdated');
+  });
+
+  test('discards a fetch still running for the previous account', async () => {
+    const held = gate();
+    let calls = 0;
+    const api = {
+      problemPage: async () => {
+        calls++;
+        if (calls > 1) {
+          throw new Error('fetch failed');
+        }
+        await held.opened;
+        return { total: 1, problems: [summary(1, 'ac')] };
+      },
+    } as unknown as Api;
+    const catalogue = new Catalogue(api, storage, { retryDelayMs: 0 });
+    await catalogue.prime();
+
+    const before = catalogue.refresh({ silent: true });
+    const change = catalogue.accountChanged();
+    held.open();
+    await Promise.all([before, change]);
+
+    expect(catalogue.search('')[0]?.status).toBeNull();
+    expect(fs.read('/storage/problems.json')).not.toContain('"ac"');
+  });
+
+  test('holds for a cache that was still being read', async () => {
+    const catalogue = new Catalogue(offline, storage, { retryDelayMs: 0 });
+    const priming = catalogue.prime();
+    await Promise.all([priming, catalogue.accountChanged()]);
+    expect(catalogue.search('')[0]?.status).toBeNull();
+  });
 });
 
 describe('StudyListsView', () => {
+  test('a submission judged while a list loads survives the answer sent before it', async () => {
+    const held = gate();
+    const api = {
+      graphql: async (document: string) => {
+        if (document.includes('myCreatedFavoriteList')) {
+          const favorites = [{ name: 'Mine', slug: 'abc', questionNumber: 1 }];
+          return { myCreatedFavoriteList: { favorites }, myCollectedFavoriteList: null };
+        }
+        await held.opened;
+        const { number, title, slug, difficulty, status, paidOnly } = summary(1);
+        const question = { questionFrontendId: number, title, titleSlug: slug, difficulty };
+        return {
+          favoriteQuestionList: { hasMore: false, questions: [{ ...question, status, paidOnly }] },
+        };
+      },
+    } as unknown as Api;
+    const view = new StudyListsView(api);
+    const [list] = await view.getChildren();
+
+    const loading = view.getChildren(list);
+    view.recordSubmission('problem-1', true);
+    held.open();
+
+    const [row] = await loading;
+    expect((row as { problem?: ProblemSummary } | undefined)?.problem?.status).toBe('ac');
+  });
+
   test('a refresh during a load fetches again instead of keeping the stale answer', async () => {
     const held = gate();
     let account: string | undefined;
